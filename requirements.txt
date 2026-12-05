@@ -1,0 +1,2 @@
+scapy==2.6.1
+matplotlib==3.10.3
