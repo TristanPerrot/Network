@@ -1,6 +1,7 @@
 """Expérience déterministe sur deux captures synthétiques hors ligne."""
 
 from fractions import Fraction
+from typing import NamedTuple
 
 from scapy.all import IP, TCP, UDP, Ether, IPv6, Raw
 from scapy.utils import EDecimal, PcapNgWriter
@@ -14,6 +15,19 @@ ORIGINE = 1_767_225_600
 DUREE = Fraction(20)
 PAS = (Fraction(1, 10), Fraction(1), Fraction(5))
 NOMBRE_TRAMES = 400
+
+
+class MesureScenario(NamedTuple):
+    scenario: str
+    pas: float
+    origine: int
+    duree: float
+    trames: int
+    octets: int
+    octets_intervalles: int
+    moyenne: float
+    pic: float
+    rapport: float
 
 
 def generer_trames():
@@ -41,6 +55,7 @@ def generer_trames():
 
 
 def generer_captures(sortie):
+    sortie.mkdir(parents=True, exist_ok=True)
     trames = generer_trames()
     demi = len(trames) // 2
     horodatages_us = {
@@ -60,9 +75,7 @@ def generer_captures(sortie):
     return chemins
 
 
-def lancer_experience(sortie, tshark):
-    sortie.mkdir(parents=True, exist_ok=True)
-    chemins = generer_captures(sortie)
+def mesurer_experience(chemins, sortie):
     captures = {scenario: lire_capture(chemin) for scenario, chemin in chemins.items()}
     series = {}
     resultats = []
@@ -74,8 +87,9 @@ def lancer_experience(sortie, tshark):
                 raise ValueError(f"La série {scenario}, {float(pas):g} s ne conserve pas le volume.")
             moyenne = debit_mbit_s(somme, duree)
             pic = max(i.debit for i in serie)
-            resultats.append((scenario, float(pas), ORIGINE, float(duree), capture.total.trames,
-                              capture.total.octets, somme, float(moyenne), float(pic), float(pic / moyenne)))
+            resultats.append(MesureScenario(scenario, float(pas), ORIGINE, float(duree), capture.total.trames,
+                                            capture.total.octets, somme, float(moyenne), float(pic),
+                                            float(pic / moyenne)))
             series[scenario, pas] = serie
             exporter_serie(sortie / f"debit-{scenario}-{int(pas * 1000)}ms.csv", serie)
 
@@ -84,9 +98,17 @@ def lancer_experience(sortie, tshark):
         "octets_intervalles", "debit_moyen_mbit_s", "pic_mbit_s", "rapport_pic_moyenne"
     ), resultats)
     tracer_comparaison(sortie / "comparaison.png", PAS, series, DUREE)
+    return captures, series, resultats
+
+
+def lancer_experience(sortie, tshark):
+    chemins = generer_captures(sortie)
+    captures, series, resultats = mesurer_experience(chemins, sortie)
     afficher_table("Expérience synthétique sur 20 s", (
         "Scénario", "Pas (s)", "Trames", "Octets", "Moyen (Mbit/s)", "Pic (Mbit/s)", "Pic/moyenne"
-    ), [(s, f"{p:g}", n, o, f"{m:g}", f"{pic:g}", f"{r:g}")
-        for s, p, _, _, n, o, _, m, pic, r in resultats])
+    ), [(m.scenario, f"{m.pas:g}", m.trames, m.octets, f"{m.moyenne:g}", f"{m.pic:g}", f"{m.rapport:g}")
+        for m in resultats])
     print(f"\nCaptures et résultats dans {sortie.resolve()}")
-    return valider_tshark(tshark, sortie, chemins, captures, series, PAS, ORIGINE)
+    rapport = valider_tshark(tshark, sortie, chemins, captures, series, PAS, ORIGINE)
+    print(f"\n{rapport.texte}")
+    return rapport.version is None or rapport.concorde

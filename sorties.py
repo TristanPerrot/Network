@@ -2,10 +2,7 @@
 
 import csv
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from mesures import debit_mbit_s
@@ -34,29 +31,39 @@ def afficher_table(titre, colonnes, lignes):
         print("  " + "  ".join(str(v).ljust(n) for v, n in zip(ligne, largeurs)).rstrip())
 
 
-def exporter_analyse(chemin, sortie, capture, duree, serie, pas, top):
-    sortie.mkdir(parents=True, exist_ok=True)
+def lignes_protocoles(capture):
     protocoles = sorted(capture.protocoles.items(), key=lambda p: (-p[1].octets, p[0]))
-    lignes_protocoles = [(nom, v.trames, v.octets) for nom, v in protocoles]
-    conversations = sorted(capture.conversations.items(), key=lambda p: (-p[1].octets, p[0]))
-    lignes_conv = [(proto, *a, *b, v.trames, v.octets) for (proto, a, b), v in conversations]
-    tailles = sorted(capture.tailles.items())
+    return [(nom, v.trames, v.octets) for nom, v in protocoles]
 
-    ecrire_csv(sortie / "protocoles.csv", ("protocole", "trames", "octets"), lignes_protocoles)
+
+def lignes_conversations(capture):
+    conversations = sorted(capture.conversations.items(), key=lambda p: (-p[1].octets, p[0]))
+    return [(proto, *a, *b, v.trames, v.octets) for (proto, a, b), v in conversations]
+
+
+def adresse_port(adresse, port):
+    return f"[{adresse}]:{port}" if ":" in adresse else f"{adresse}:{port}"
+
+
+def exporter_analyse(sortie, capture, duree, serie, pas):
+    sortie.mkdir(parents=True, exist_ok=True)
+    ecrire_csv(sortie / "protocoles.csv", ("protocole", "trames", "octets"), lignes_protocoles(capture))
     ecrire_csv(sortie / "conversations.csv", (
         "protocole", "adresse_a", "port_a", "adresse_b", "port_b", "trames", "octets"
-    ), lignes_conv)
-    ecrire_csv(sortie / "tailles.csv", ("taille_octets", "trames"), tailles)
+    ), lignes_conversations(capture))
+    ecrire_csv(sortie / "tailles.csv", ("taille_octets", "trames"), sorted(capture.tailles.items()))
     exporter_serie(sortie / "debit.csv", serie)
 
-    fig, axe = plt.subplots(figsize=(9, 3.8), layout="constrained")
+    fig = Figure(figsize=(9, 3.8), layout="constrained")
+    axe = fig.subplots()
     axe.set_title(f"Débit par intervalle de {float(pas):g} s", loc="left", weight="bold")
     tracer_serie(axe, serie, "Débit par intervalle", "#0B618B")
     preparer_axe(axe, duree)
     axe.set_xlabel("Temps depuis le début de l’observation (s)")
     fig.savefig(sortie / "debit.png", dpi=150)
-    plt.close(fig)
 
+
+def afficher_analyse(chemin, sortie, capture, duree, top):
     print(f"Capture {chemin.name}")
     print(f"  Durée entre les trames     {afficher_mesure(capture.duree, 's')}")
     print(f"  Durée d’observation        {afficher_mesure(duree, 's')}")
@@ -64,12 +71,9 @@ def exporter_analyse(chemin, sortie, capture, duree, serie, pas, top):
     print(f"  Volume original            {capture.total.octets} octets")
     print(f"  Débit moyen                {afficher_mesure(debit_mbit_s(capture.total.octets, duree), 'Mbit/s')}")
     print(f"  Trames tronquées / sans date   {capture.tronquees} / {capture.sans_date}")
-    afficher_table("Répartition par protocole", ("Protocole", "Trames", "Octets"), lignes_protocoles)
-    lignes_top = []
-    for proto, a, pa, b, pb, trames, octets in lignes_conv[:top]:
-        ext_a = f"[{a}]:{pa}" if ":" in a else f"{a}:{pa}"
-        ext_b = f"[{b}]:{pb}" if ":" in b else f"{b}:{pb}"
-        lignes_top.append((proto, ext_a, ext_b, trames, octets))
+    afficher_table("Répartition par protocole", ("Protocole", "Trames", "Octets"), lignes_protocoles(capture))
+    lignes_top = [(proto, adresse_port(a, pa), adresse_port(b, pb), trames, octets)
+                  for proto, a, pa, b, pb, trames, octets in lignes_conversations(capture)[:top]]
     afficher_table("Conversations TCP/UDP par volume", ("Protocole", "A", "B", "Trames", "Octets"), lignes_top)
     afficher_table("Tailles les plus fréquentes", ("Taille (octets)", "Trames"), capture.tailles.most_common(10))
     print(f"\nExports dans {sortie.resolve()}")
@@ -104,13 +108,17 @@ def preparer_axe(axe, duree, legende=True):
 
 
 def tracer_comparaison(chemin, pas_disponibles, series, duree):
-    fig, axes = plt.subplots(len(pas_disponibles), 1, figsize=(10, 7.5), sharex=True, layout="constrained")
+    fig = Figure(figsize=(10, 7.5), layout="constrained")
+    axes = fig.subplots(len(pas_disponibles), 1, sharex=True)
     fig.suptitle("Trafic régulier et trafic en rafales", x=0.07, ha="left", fontsize=16, weight="bold")
     for index, (pas, axe) in enumerate(zip(pas_disponibles, axes)):
         axe.set_title(f"Intervalle de {float(pas):g} s", loc="left", weight="bold", fontsize=11)
-        tracer_serie(axe, series["rafales", pas], "Rafales", "#B9471B")
-        tracer_serie(axe, series["regulier", pas], "Régulier", "#0B618B", "--")
-        preparer_axe(axe, duree, legende=index == 0)
+        tracer_scenarios(axe, series, pas, duree, legende=index == 0)
     axes[-1].set_xlabel("Temps depuis le début de l’observation (s)")
     fig.savefig(chemin, dpi=165)
-    plt.close(fig)
+
+
+def tracer_scenarios(axe, series, pas, duree, legende=True):
+    tracer_serie(axe, series["rafales", pas], "Rafales", "#B9471B")
+    tracer_serie(axe, series["regulier", pas], "Régulier", "#0B618B", "--")
+    preparer_axe(axe, duree, legende=legende)

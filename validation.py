@@ -4,10 +4,36 @@ import os
 import re
 import shutil
 import subprocess
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
 from sorties import ecrire_csv
+
+
+@dataclass(frozen=True)
+class RapportValidation:
+    version: str | None
+    captures: int = 0
+    intervalles: int = 0
+    ecart_trames: int = 0
+    ecart_volume: int = 0
+    ecart_intervalles: int = 0
+
+    @property
+    def concorde(self):
+        return self.version is not None and self.ecart_trames == self.ecart_volume == self.ecart_intervalles == 0
+
+    @property
+    def texte(self):
+        if self.version is None:
+            return ("TShark introuvable dans PATH et dans les dossiers Wireshark de Program Files. "
+                    "La comparaison du nombre de trames, du total d’octets et des octets par intervalle "
+                    "(100 ms, 1 s et 5 s) sur les deux captures reste à exécuter.")
+        return (f"{self.version}\nÉcarts absolus maximaux sur {self.captures} captures et {self.intervalles} "
+                f"intervalles.\nNombre de trames {self.ecart_trames}, volume {self.ecart_volume} octets, "
+                f"octets par intervalle {self.ecart_intervalles}.\n"
+                "Les intervalles après le dernier paquet ont été complétés avec zéro octet.")
 
 
 def trouver_tshark(chemin):
@@ -29,7 +55,8 @@ def trouver_tshark(chemin):
 
 def executer_tshark(executable, *arguments):
     resultat = subprocess.run([executable, *arguments], capture_output=True, check=False,
-                              encoding="utf-8", errors="replace", timeout=60)
+                              encoding="utf-8", errors="replace", timeout=60,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if resultat.returncode:
         raise ValueError(f"TShark a renvoyé le code {resultat.returncode}. {resultat.stderr.strip()}")
     return resultat.stdout
@@ -82,12 +109,9 @@ def valider_tshark(chemin, sortie, chemins, captures, series, pas_disponibles, o
 
     executable = trouver_tshark(chemin)
     if executable is None:
-        statut = ("TShark introuvable dans PATH et dans les dossiers Wireshark de Program Files. "
-                  "La comparaison du nombre de trames, du total d’octets et des octets par intervalle "
-                  "(100 ms, 1 s et 5 s) sur les deux captures reste à exécuter.")
-        fichier_statut.write_text(statut + "\n", encoding="utf-8")
-        print(statut)
-        return True
+        rapport = RapportValidation(None)
+        fichier_statut.write_text(rapport.texte + "\n", encoding="utf-8")
+        return rapport
 
     version = executer_tshark(executable, "-v").splitlines()[0]
     totaux = []
@@ -124,11 +148,7 @@ def valider_tshark(chemin, sortie, chemins, captures, series, pas_disponibles, o
     ecart_trames = max(abs(ligne[3]) for ligne in totaux)
     ecart_volume = max(abs(ligne[6]) for ligne in totaux)
     ecart_intervalles = max(abs(ligne[-1]) for ligne in intervalles)
-    succes = ecart_trames == ecart_volume == ecart_intervalles == 0
-    statut = (f"{version}\nÉcarts absolus maximaux sur {len(totaux)} captures et {len(intervalles)} intervalles.\n"
-              f"Nombre de trames {ecart_trames}, volume {ecart_volume} octets, "
-              f"octets par intervalle {ecart_intervalles}.\n"
-              "Les intervalles après le dernier paquet ont été complétés avec zéro octet.\n")
-    fichier_statut.write_text(statut, encoding="utf-8")
-    print(f"\n{statut}", end="")
-    return succes
+    rapport = RapportValidation(version, len(totaux), len(intervalles), ecart_trames, ecart_volume,
+                                ecart_intervalles)
+    fichier_statut.write_text(rapport.texte + "\n", encoding="utf-8")
+    return rapport

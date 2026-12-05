@@ -9,7 +9,7 @@ from scapy.error import Scapy_Exception
 
 from experience import lancer_experience
 from mesures import calculer_serie, lire_capture
-from sorties import exporter_analyse
+from sorties import afficher_analyse, exporter_analyse
 
 
 def secondes(texte):
@@ -42,7 +42,8 @@ def main():
         capture = lire_capture(args.capture)
         duree, serie = calculer_serie(capture, args.intervalle, args.origine, args.duree)
         sortie = args.sortie or Path("resultats") / f"analyse-{args.capture.stem}"
-        exporter_analyse(args.capture, sortie, capture, duree, serie, args.intervalle, args.top)
+        exporter_analyse(sortie, capture, duree, serie, args.intervalle)
+        afficher_analyse(args.capture, sortie, capture, duree, args.top)
     except (OSError, ValueError, Scapy_Exception, subprocess.SubprocessError) as erreur:
         cli.exit(1, f"Erreur. {erreur}\n")
     return 0

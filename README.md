@@ -19,6 +19,34 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r .\requirements.txt
 ```
 
+## Utiliser l’interface Windows
+
+Double-cliquez sur `ouvrir-interface.cmd` dans le dossier `Project`, ou
+lancez cette commande depuis PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe .\interface.py
+```
+
+L’interface utilise Tkinter, fourni avec l’installation standard de Python
+pour Windows lorsque l’option **tcl/tk and IDLE** est activée. Elle traite
+les fichiers sur le poste.
+
+- **Expérience** — Lancez **Générer**, **Comparer**, puis **Valider avec
+  TShark**, ou utilisez **Tout exécuter**. Le sélecteur **Intervalle**
+  change la courbe et le tableau à 100 ms, 1 s ou 5 s. Survolez la courbe
+  pour lire les octets et le débit des deux scénarios à cet instant.
+  **Examiner** ouvre l’une des captures synthétiques avec la fenêtre
+  d’observation commune de 20 s.
+- **Capture personnelle** — Cliquez sur **Parcourir…**, choisissez un PCAP
+  ou un PCAPNG, puis cliquez sur **Analyser**. Les onglets affichent le débit,
+  la part du volume par protocole, les conversations TCP/UDP et la
+  distribution des tailles. La fenêtre personnalisée utilise un début
+  en secondes Unix UTC et une durée en secondes.
+- **Ouvrir les exports** donne accès aux captures générées, aux CSV et aux
+  figures PNG du travail affiché. Chaque expérience ou analyse crée
+  un dossier distinct sous `resultats/interface`.
+
 ## Analyser une capture personnelle
 
 ```powershell
